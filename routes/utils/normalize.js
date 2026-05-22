@@ -1,4 +1,5 @@
 const strftime  = require('./strftime')
+const { extractRJCode, formatRJCode } = require('../../utils/rjcode')
 
 // Normalize API endpoints
 const normalize = (works, options = {}) => {
@@ -10,6 +11,7 @@ const normalize = (works, options = {}) => {
     record.vas = JSON.parse(record.vaObj)['vas'];
     record.tags = JSON.parse(record.tagObj)['tags'];
     record.history = record.hisObj ? JSON.parse(record.hisObj)['history'] : null;
+    record.rjcode = extractRJCode(record.dir) || formatRJCode(record.id);
     delete record.circleObj;
     delete record.vaObj;
     delete record.tagObj;

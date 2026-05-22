@@ -8,19 +8,26 @@ const { getTrackList, toTree } = require('../filesystem/utils');
 const { config } = require('../config');
 const normalize = require('./utils/normalize')
 const { isValidRequest } = require('./utils/validate');
+const { extractRJCode, formatRJCode } = require('../utils/rjcode');
 const PAGE_SIZE = config.pageSize || 12;
 
 // GET work cover image
 router.get('/cover/:id',
   param('id').isInt(),
-  (req, res, next) => {
+  async (req, res, next) => {
     if(!isValidRequest(req, res)) return;
-    let rjcode ;
-    if (req.params.id>=1000000) {
-      rjcode = (`00000000${req.params.id}`).slice(-8);
-    } else {
-      rjcode = (`000000${req.params.id}`).slice(-6);
+    let originalRJCode = null;
+    try {
+      const work = await db.knex('t_work')
+        .select('dir')
+        .where('id', '=', req.params.id)
+        .first();
+      originalRJCode = work ? extractRJCode(work.dir) : null;
+    } catch (err) {
+      next(err);
+      return;
     }
+    const rjcode = formatRJCode(req.params.id, originalRJCode);
     const type = req.query.type || 'main'; // 'main', 'sam', '240x240', '360x360'
     res.sendFile(path.join(config.coverFolderDir, `RJ${rjcode}_img_${type}.jpg`), (err) => {
       if (err) {
@@ -120,7 +127,7 @@ router.get('/works',
     try {
       let works = await memdb.getWorks(req.url);//从redis中获取数据
       const query = () => db.getWorksBy({username: username});
-      const totalCount = await query().count('id as count');
+      const totalCount = await query().count('staticMetadata.id as count');
 
       if (memdb.useable && works&& works.length === PAGE_SIZE) {
         works.sort((a, b) => a.index - b.index);
@@ -207,7 +214,7 @@ router.get('/search/:keyword?', async (req, res, next) => {
   
   try {
     const query = () => db.getWorksByKeyWord({keyword: keyword, username: username});
-    const totalCount = await query().count('id as count');
+    const totalCount = await query().count('staticMetadata.id as count');
 
     let works = null;
 
@@ -254,7 +261,7 @@ router.get('/:field(circle|tag|va)s/:id/works',
 
     try {
       const query = () => db.getWorksBy({id: req.params.id, field: req.params.field, username: username});
-      const totalCount = await query().count('id as count');
+      const totalCount = await query().count('staticMetadata.id as count');
 
       let works = null;
 

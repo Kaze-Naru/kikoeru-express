@@ -13,6 +13,7 @@ const { nameToUUID } = require('../scraper/utils');
 
 const { config } = require('../config');
 const { updateLock } = require('../upgrade');
+const { extractRJCode, formatRJCode, getRJCodeImageFolder } = require('../utils/rjcode');
 
 function getAllFiles(filePath) {
   let allFilePaths = [];
@@ -176,20 +177,15 @@ const uniqueArr = (arr) => {
  * @param {string} dir 音声文件夹相对路径
  * @param {string} tagLanguage 标签语言，'ja-jp', 'zh-tw' or 'zh-cn'，默认'zh-cn'
  */
-const getMetadata = (id, rootFolderName, dir, tagLanguage, absolutePath) => {
-  let rjcode ;
-  if (id>=1000000) {
-    rjcode = (`00000000${id}`).slice(-8);
-  } else {
-    rjcode = (`000000${id}`).slice(-6);
-  }
+const getMetadata = (id, rootFolderName, dir, tagLanguage, absolutePath, originalRJCode = null) => {
+  const rjcode = formatRJCode(id, originalRJCode);
   console.log(` -> [RJ${rjcode}] 从 DLSite 抓取元数据...`);
   addLogForTask(rjcode, {
     level: 'info',
     message: '从 DLSite 抓取元数据...'
   });
   
-  return scrapeWorkMetadataFromDLsite(id, tagLanguage) // 抓取该音声的元数据
+  return scrapeWorkMetadataFromDLsite(id, tagLanguage, rjcode) // 抓取该音声的元数据
     .then((metadata) => {
       // 将抓取到的元数据插入到数据库
       console.log(` -> [RJ${rjcode}] 元数据抓取成功，准备添加到数据库...`);
@@ -247,20 +243,10 @@ const getMetadata = (id, rootFolderName, dir, tagLanguage, absolutePath) => {
  * @param {number} id work id
  * @param {Array} types img types: ['main', 'sam', 'sam@2x', 'sam@3x', '240x240', '360x360']
  */
-const getCoverImage = (id, types) => {
-  let rjcode ;
-  if (id>=1000000) {
-    rjcode = (`00000000${id}`).slice(-8);
-  } else {
-    rjcode = (`000000${id}`).slice(-6);
-  }
+const getCoverImage = (id, types, originalRJCode = null) => {
+  const rjcode = formatRJCode(id, originalRJCode);
   const id2 = (id % 1000 === 0) ? id : parseInt(id / 1000) * 1000 + 1000;
-  let rjcode2 ;
-  if (id>=1000000) {
-    rjcode2 = (`00000000${id2}`).slice(-8);
-  } else {
-    rjcode2 = (`000000${id2}`).slice(-6);
-  }
+  const rjcode2 = getRJCodeImageFolder(id2, rjcode);
   const promises = [];
   types.forEach(type => {
     let url = `https://img.dlsite.jp/modpub/images2/work/doujin/RJ${rjcode2}/RJ${rjcode}_img_${type}.jpg`;
@@ -322,12 +308,7 @@ const processFolder = (folder) => db.knex('t_work')
   .count()
   .first()
   .then((res) => {
-  let rjcode ;
-  if (folder.id>=1000000) {
-    rjcode = (`00000000${folder.id}`).slice(-8);
-  } else {
-    rjcode = (`000000${folder.id}`).slice(-6);
-  }
+  const rjcode = formatRJCode(folder.id, folder.rjcode);
     const coverTypes = ['main', 'sam', '240x240'];
     const count = res['count(*)'];
     if (count) { // 查询数据库，检查是否已经写入该音声的元数据
@@ -349,7 +330,7 @@ const processFolder = (folder) => db.knex('t_work')
           message: '封面图片缺失，重新下载封面图片...'
         });
 
-        return getCoverImage(folder.id, lostCoverTypes);
+        return getCoverImage(folder.id, lostCoverTypes, folder.rjcode);
       } else {
         return 'skipped';
       }
@@ -361,12 +342,12 @@ const processFolder = (folder) => db.knex('t_work')
         message: `发现新文件夹: "${folder.absolutePath}"`
       });
       
-      return getMetadata(folder.id, folder.rootFolderName, folder.relativePath, config.tagLanguage, folder.absolutePath) // 获取元数据
+      return getMetadata(folder.id, folder.rootFolderName, folder.relativePath, config.tagLanguage, folder.absolutePath, folder.rjcode) // 获取元数据
         .then((result) => {
           if (result === 'failed') { // 如果获取元数据失败，跳过封面图片下载
             return 'failed';
           } else { // 下载封面图片
-            return getCoverImage(folder.id, coverTypes);
+            return getCoverImage(folder.id, coverTypes, folder.rjcode);
           }
         });
     }
@@ -395,12 +376,7 @@ const performCleanup = async () => {
     if (!rootFolder || !fs.existsSync(path.join(rootFolder.path, work.dir))) {
       db.removeWork(work.id, trxProvider) // 将其数据项从数据库中移除
         .then((result) => { // 然后删除其封面图片
-          let rjcode ;
-          if (work.id>=1000000) {
-            rjcode = (`00000000${work.id}`).slice(-8);
-          } else {
-            rjcode = (`000000${work.id}`).slice(-6);
-          }
+          const rjcode = formatRJCode(work.id, extractRJCode(work.dir));
           deleteCoverImageFromDisk(rjcode)    
             .catch((err) => {
               if (err && err.code !== 'ENOENT') { 
@@ -555,12 +531,7 @@ const performScan = () => {
             const addedFolder = uniqueFolderList.find(folder => folder.id === parseInt(key));
             duplicate[key].push(addedFolder); // 最后一项为将要添加到数据库中的音声文件夹
 
-          let rjcode ;
-          if (key>=1000000) {
-            rjcode = (`00000000${key}`).slice(-8);
-          } else {
-            rjcode = (`000000${key}`).slice(-6);
-          }
+          const rjcode = formatRJCode(key, extractRJCode(duplicate[key][0].relativePath));
             console.log(` -> [RJ${rjcode}] 存在多个文件夹:`);
             addMainLog({
               level: 'info',
@@ -585,12 +556,7 @@ const performScan = () => {
         const promises = uniqueFolderList.map((folder) => 
           processFolderLimited(folder)
             .then((result) => { // 统计处理结果
-          let rjcode ;
-          if (folder.id>=1000000) {
-            rjcode = (`00000000${folder.id}`).slice(-8);
-          } else {
-            rjcode = (`000000${folder.id}`).slice(-6);
-          }
+          const rjcode = formatRJCode(folder.id, folder.rjcode);
               counts[result] += 1;
 
               if (result === 'added') {
@@ -659,19 +625,14 @@ const performScan = () => {
  * @param {number} id work id
  * @param {options = {}} options includeVA, includeTags
  */
-const updateMetadata = (id, rootFolderName, dir, options = {}) => {
-  let scrapeProcessor = () => scrapeDynamicWorkMetadataFromDLsite(id);
+const updateMetadata = (id, rootFolderName, dir, options = {}, originalRJCode = null) => {
+  const rjcode = formatRJCode(id, originalRJCode || extractRJCode(dir));
+  let scrapeProcessor = () => scrapeDynamicWorkMetadataFromDLsite(id, rjcode);
   if (options.includeVA || options.includeTags || options.includeNSFW || options.refreshAll) {
     // static + dynamic
-    scrapeProcessor = () => scrapeWorkMetadataFromDLsite(id, config.tagLanguage);
+    scrapeProcessor = () => scrapeWorkMetadataFromDLsite(id, config.tagLanguage, rjcode);
   }
 
-  let rjcode ;
-  if (id>=1000000) {
-    rjcode = (`00000000${id}`).slice(-8);
-  } else {
-    rjcode = (`000000${id}`).slice(-6);
-  }
   addTask(rjcode); // addTask only accepts a string
   return scrapeProcessor() // 抓取该音声的元数据
     .then((metadata) => {
@@ -699,13 +660,13 @@ const updateMetadata = (id, rootFolderName, dir, options = {}) => {
     });
 };
 
-const updateMetadataLimited = (id, rootFolderName, dir, options = null) => limitP.call(updateMetadata, id, rootFolderName, dir, options);
-const updateVoiceActorLimited = (id) => limitP.call(updateMetadata, id, { includeVA: true });
+const updateMetadataLimited = (id, rootFolderName, dir, options = null, originalRJCode = null) => limitP.call(updateMetadata, id, rootFolderName, dir, options, originalRJCode);
+const updateVoiceActorLimited = (id, rootFolderName, dir, originalRJCode = null) => limitP.call(updateMetadata, id, rootFolderName, dir, { includeVA: true }, originalRJCode);
 
 // eslint-disable-next-line no-unused-vars
 const performUpdate = async (options = null) => {
   const baseQuery = db.knex('t_work').select('id', 'root_folder', 'dir');
-  const processor = (id, rootFolderName, dir) => updateMetadataLimited(id, rootFolderName, dir, options);
+  const processor = (id, rootFolderName, dir, rjcode) => updateMetadataLimited(id, rootFolderName, dir, options, rjcode);
 
   const counts = await refreshWorks(baseQuery, 'id', processor);
 
@@ -724,7 +685,7 @@ const performUpdate = async (options = null) => {
 const fixVoiceActorBug = () => {
   const baseQuery = db.knex('r_va_work').select('va_id', 'work_id');
   const filter = (query) => query.where('va_id', nameToUUID('かの仔')).orWhere('va_id', nameToUUID('こっこ'));
-  const processor = (id) => updateVoiceActorLimited(id);
+  const processor = (id, rootFolderName, dir, rjcode) => updateVoiceActorLimited(id, rootFolderName, dir, rjcode);
   return refreshWorks(filter(baseQuery), 'work_id', processor);
 };
 
@@ -749,13 +710,8 @@ const refreshWorks = async (query, idColumnName, processor) => {
       //   level: 'info',
       //   message: `共 ${rootFolderName} 个作品. 开始刷新`
       // });
-      let rjcode ;
-      if (workid>=1000000) {
-        rjcode = (`00000000${workid}`).slice(-8);
-      } else {
-        rjcode = (`000000${workid}`).slice(-6);
-      }
-      return processor(workid, rootFolderName, dir)
+      const rjcode = formatRJCode(workid, extractRJCode(dir));
+      return processor(workid, rootFolderName, dir, rjcode)
         .then((result) => { // 统计处理结果
           result === 'failed' ? counts['failed'] += 1 : counts['updated'] += 1;
           tasks.find(task => task.rjcode === rjcode).result = result;

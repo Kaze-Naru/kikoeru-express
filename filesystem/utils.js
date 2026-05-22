@@ -4,6 +4,7 @@ const recursiveReaddir = require('recursive-readdir');
 const { orderBy } = require('natural-orderby');
 const { joinFragments } = require('../routes/utils/url')
 const { config } = require('../config');
+const { extractRJCode } = require('../utils/rjcode');
 
 /**
  * Returns list of playable tracks in a given folder. Track is an object
@@ -164,13 +165,14 @@ async function* getFolderList(rootFolder, current = '', depth = 0, callback = fu
     try {
     // eslint-disable-next-line no-await-in-loop
       if ((await fs.promises.stat(absolutePath)).isDirectory()) { // 检查是否为文件夹
-          if (folder.match(/RJ\d{6,8}/)) { // 检查文件夹名称中是否含有RJ号
+          const rjcode = extractRJCode(folder);
+          if (rjcode) { // 检查文件夹名称中是否含有RJ号
             // Found a work folder, don't go any deeper.
-            yield { absolutePath, relativePath, rootFolderName: rootFolder.name, id: parseInt(folder.match(/RJ(\d{6,8})/)[1]) };
+            yield { absolutePath, relativePath, rootFolderName: rootFolder.name, id: parseInt(rjcode, 10), rjcode };
           } else if (depth + 1 < config.scannerMaxRecursionDepth) {
             // 若文件夹名称中不含有RJ号，就进入该文件夹内部
             // Found a folder that's not a work folder, go inside if allowed.
-            yield* getFolderList(rootFolder, relativePath, depth + 1);
+            yield* getFolderList(rootFolder, relativePath, depth + 1, callback);
           }
         }
     } catch (err) {
@@ -232,4 +234,3 @@ module.exports = {
   deleteCoverImageFromDisk,
   saveCoverImageToDisk,
 };
-

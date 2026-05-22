@@ -154,9 +154,9 @@ const getWorkMetadata = async (id, username) => {
     .where('t_review.user_name', username).as('userrate');
 
     let query = () => knex('staticMetadata')
-      .select(['staticMetadata.*', 'userrate.userRating', 'userrate.review_text', 'userrate.progress', 'userrate.updated_at', 'userrate.user_name'])
+      .select(['staticMetadata.*', knex.raw('(SELECT dir FROM t_work WHERE t_work.id = staticMetadata.id) AS dir'), 'userrate.userRating', 'userrate.review_text', 'userrate.progress', 'userrate.updated_at', 'userrate.user_name'])
       .leftJoin(ratingSubQuery, 'userrate.work_id', 'staticMetadata.id')
-      .where('id', '=', id);
+      .where('staticMetadata.id', '=', id);
 
     const work = await query();
     if (work.length === 0) throw new Error(`There is no work with id ${id} in the database.`);
@@ -265,24 +265,24 @@ const getWorksBy = ({id, field, username = ''} = {}) => {
 
   switch (field) {
     case 'circle':
-      return knex('staticMetadata').select(['staticMetadata.*', 'userrate.rating AS userRating'])
+      return knex('staticMetadata').select(['staticMetadata.*', knex.raw('(SELECT dir FROM t_work WHERE t_work.id = staticMetadata.id) AS dir'), 'userrate.rating AS userRating'])
         .leftJoin(ratingSubQuery, 'userrate.work_id', 'staticMetadata.id')
-        .where('circle_id', '=', id);
+        .where('staticMetadata.circle_id', '=', id);
 
     case 'tag':
       workIdQuery = knex('r_tag_work').select('work_id').where('tag_id', '=', id);
-      return knex('staticMetadata').select(['staticMetadata.*', 'userrate.rating AS userRating'])
+      return knex('staticMetadata').select(['staticMetadata.*', knex.raw('(SELECT dir FROM t_work WHERE t_work.id = staticMetadata.id) AS dir'), 'userrate.rating AS userRating'])
         .leftJoin(ratingSubQuery, 'userrate.work_id', 'staticMetadata.id')
-        .where('id', 'in', workIdQuery);
+        .where('staticMetadata.id', 'in', workIdQuery);
 
     case 'va':
       workIdQuery = knex('r_va_work').select('work_id').where('va_id', '=', id);
-      return knex('staticMetadata').select(['staticMetadata.*', 'userrate.rating AS userRating'])
+      return knex('staticMetadata').select(['staticMetadata.*', knex.raw('(SELECT dir FROM t_work WHERE t_work.id = staticMetadata.id) AS dir'), 'userrate.rating AS userRating'])
         .leftJoin(ratingSubQuery, 'userrate.work_id', 'staticMetadata.id')
-        .where('id', 'in', workIdQuery);
+        .where('staticMetadata.id', 'in', workIdQuery);
 
     default:
-      return knex('staticMetadata').select(['staticMetadata.*', 'userrate.rating AS userRating'])
+      return knex('staticMetadata').select(['staticMetadata.*', knex.raw('(SELECT dir FROM t_work WHERE t_work.id = staticMetadata.id) AS dir'), 'userrate.rating AS userRating'])
         .leftJoin(ratingSubQuery, 'userrate.work_id', 'staticMetadata.id');
   }
 };
@@ -297,11 +297,12 @@ const getWorksByKeyWord = ({keyword, username = 'admin'} = {}) => {
   .join('t_work', 't_work.id', 't_review.work_id')
   .where('t_review.user_name', username).as('userrate')
 
-  const workid = keyword.match(/((R|r)(J|j))?(\d{8}|\d{7}|\d{6})/) ? keyword.match(/((R|r)(J|j))?(\d{8}|\d{7}|\d{6})/)[4] : '';
+  const workIdMatch = keyword.match(/((R|r)(J|j))?(\d{9}|\d{8}|\d{7}|\d{6})(?!\d)/);
+  const workid = workIdMatch ? parseInt(workIdMatch[4], 10) : '';
   if (workid) {
-    return knex('staticMetadata').select(['staticMetadata.*', 'userrate.rating AS userRating'])
+    return knex('staticMetadata').select(['staticMetadata.*', knex.raw('(SELECT dir FROM t_work WHERE t_work.id = staticMetadata.id) AS dir'), 'userrate.rating AS userRating'])
       .leftJoin(ratingSubQuery, 'userrate.work_id', 'staticMetadata.id')
-      .where('id', '=', workid);
+      .where('staticMetadata.id', '=', workid);
   }
 
   const circleIdQuery = knex('t_circle').select('id').where('name', 'like', `%${keyword}%`);
@@ -314,11 +315,11 @@ const getWorksByKeyWord = ({keyword, username = 'admin'} = {}) => {
   ]);
 
 
-  return knex('staticMetadata').select(['staticMetadata.*', 'userrate.rating AS userRating'])
+  return knex('staticMetadata').select(['staticMetadata.*', knex.raw('(SELECT dir FROM t_work WHERE t_work.id = staticMetadata.id) AS dir'), 'userrate.rating AS userRating'])
     .leftJoin(ratingSubQuery, 'userrate.work_id', 'staticMetadata.id')
-    .where('title', 'like', `%${keyword}%`)
-    .orWhere('circle_id', 'in', circleIdQuery)
-    .orWhere('id', 'in', workIdQuery);
+    .where('staticMetadata.title', 'like', `%${keyword}%`)
+    .orWhere('staticMetadata.circle_id', 'in', circleIdQuery)
+    .orWhere('staticMetadata.id', 'in', workIdQuery);
 };
 
 /**
@@ -434,15 +435,15 @@ const getWorksWithReviews = async ({username = '', limit = 1000, offset = 0, ord
   .where('t_review.user_name', username).as('userrate');
 
   let query = () => knex('staticMetadata')
-    .select(['staticMetadata.*', 'userrate.userRating', 'userrate.review_text', 'userrate.progress', 'userrate.updated_at', 'userrate.user_name'])
+    .select(['staticMetadata.*', knex.raw('(SELECT dir FROM t_work WHERE t_work.id = staticMetadata.id) AS dir'), 'userrate.userRating', 'userrate.review_text', 'userrate.progress', 'userrate.updated_at', 'userrate.user_name'])
     .join(ratingSubQuery, 'userrate.work_id', 'staticMetadata.id')
     .orderBy(orderBy, sortOption).orderBy([{ column: 'release', order: 'desc'}, { column: 'id', order: 'desc' }]);
 
   if (filter) {
-    totalCount = await query().where('progress', '=', filter).count('id as count');
+    totalCount = await query().where('progress', '=', filter).count('staticMetadata.id as count');
     works = await query().where('progress', '=', filter).limit(limit).offset(offset);
   } else {
-    totalCount = await query().count('id as count');
+    totalCount = await query().count('staticMetadata.id as count');
     works = await query().limit(limit).offset(offset);
   }
 

@@ -111,6 +111,11 @@ typings/
 # Package
 package
 package-macos
+_packaging/
+kikoeru-win-x64-*/
+kikoeru-win-x64-*.zip
+release.zip
+realease.zip
 
 # Config
 config

@@ -2,18 +2,14 @@ const htmlparser = require('htmlparser2'); // 解析器
 
 const axios = require('./axios'); // 数据请求
 const { nameToUUID } = require('./utils');
+const { formatRJCode } = require('../utils/rjcode');
 
 /**
  * Scrapes work metadata from public HVDB page HTML.
  * @param {number} id Work id.
  */
 const scrapeWorkMetadataFromHVDB = id => new Promise((resolve, reject) => {
-  let rjcode ;
-  if (id>=1000000) {
-    rjcode = (`00000000${id}`).slice(-8);
-  } else {
-    rjcode = (`000000${id}`).slice(-6);
-  }
+  const rjcode = formatRJCode(id);
   const url = `https://hvdb.me/Dashboard/WorkDetails/${id}`;
 
   console.log(`[RJ${rjcode}] 从 HVDB 抓取元数据...`);
